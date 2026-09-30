@@ -11,6 +11,23 @@ pemilik project.
 
 ## Prioritas tinggi
 
+- [!] 2026-10-01 **Konfirmasi pemilik atas draf kebijakan pembatalan & S-K.**
+      `src/lib/kebijakan.ts` berisi draf buatan agen (batas 24 jam, refund penuh,
+      aturan cuaca, no-show hangus). Halaman `/kebijakan-pembatalan` dan
+      `/syarat-ketentuan` menayangkannya, dan tombol batal/pindah jadwal mandiri
+      menegakkan batas 24 jam yang sama. WAJIB disahkan Pak Asep sebelum rilis
+      `main`; kalau angkanya berubah, cukup ubah `BATAS_JAM_PEMBATALAN` dan teksnya
+      di satu file itu.
+
+- [ ] 2026-10-01 **Buat properti GA4 dan isi `NEXT_PUBLIC_GA_ID` di produksi.**
+      Tanpa nilai itu skrip analitik tidak dimuat sama sekali (disengaja). Setelah
+      diisi, cek event view_item/begin_checkout/purchase di GA4 DebugView.
+
+- [ ] 2026-10-01 **Uji end-to-end voucher terhadap Midtrans sandbox.** Diskon masuk
+      sebagai item bernilai negatif di Snap; logika sudah diuji unit dan tipenya
+      benar, tapi transaksi sandbox nyata dengan voucher belum pernah dijalankan
+      (terkait butir kunci sandbox CI yang masih kosong).
+
 - [!] 2026-08-23 **Port MySQL 3306 terbuka ke seluruh internet.** Diverifikasi ulang
       hari ini, masih terbuka. Pintu terbuka terbesar yang tersisa, dan berlaku untuk
       seluruh server, bukan cuma project ini. Butuh root atau pihak hoster (Hideki).
@@ -192,14 +209,18 @@ pemilik project.
       terukur lagi (0px di 360/768/1280). Pelanggaran tokennya masih ada; sengaja tidak
       dikerjakan bersama perbaikan bug galeri karena pemilik membatasi cakupan.
 
-- [ ] **Navbar publik punya target sentuh di bawah 44px.** Tautan "Offroad Garut",
+- [~] **Navbar publik punya target sentuh di bawah 44px.** Tautan "Offroad Garut",
       "Paket", "Titik Kumpul", tombol "Menu pengguna" (40px), dan nomor WhatsApp di footer
       semuanya lebih pendek dari 44px di semua lebar layar. Terukur di peramban, bukan
       dugaan.
+      **2026-10-01:** Bagian FOOTER sudah dibereskan (semua tautan footer kini
+      `min-h-11`). Navbar-nya sendiri belum disentuh.
 
-- [ ] **Landing page punya dua `h1` di 360px dan 1280px, dan nol `h1` di 768px.**
-      Kemungkinan judul hero dan judul seksi memakai level yang sama, atau ada yang
-      disembunyikan per breakpoint. Satu halaman harus punya tepat satu `h1`.
+- [x] **Landing page punya dua `h1` di 360px dan 1280px, dan nol `h1` di 768px.**
+      **2026-10-01:** Tidak terreproduksi lagi setelah rework hero/galeri 2026-08-29.
+      Diukur ulang di Chrome headless asli pada 360/768/1280: `document.
+      querySelectorAll("h1").length === 1` di ketiganya, juga di halaman paket dan
+      kedua halaman kebijakan baru.
 
 - [ ] **`react-hook-form` dan `@hookform/resolvers` terpasang tapi tidak pernah dipakai.**
       Semua form masih `useState` manual. Entah dipakai, entah dicopot dari dependensi.
@@ -259,6 +280,24 @@ pemilik project.
 
 - [ ] **Kunci Midtrans sandbox untuk dev belum ada.** `.env.production` dev masih memakai
       placeholder, jadi alur pembayaran belum bisa diuji di dev.
+
+## Backlog dari riset kompetitor (2026-10-01)
+
+Hasil perbandingan dengan OTA (Klook/GetYourGuide/Pelago) dan operator jeep lain.
+Empat tingkat pertama (ulasan+kebijakan+itinerary+sosial, GA4, kode promo,
+ketersediaan per slot + batal/pindah mandiri) SUDAH dikerjakan; sisanya di bawah.
+
+- [ ] **DP / uang muka untuk rombongan.** Pola umum UMKM wisata Indonesia. Ditunda
+      dengan sengaja: mengubah alur charge Midtrans, status webhook, dan makna
+      e-ticket. Butuh aturan bisnis pemilik dulu (persen DP, tenggat pelunasan).
+- [ ] **Refund otomatis lewat Midtrans Refund API.** Pembatalan mandiri sekarang
+      hanya mengubah status + notifikasi WA; pengembalian dana diproses manual.
+- [ ] **Blog/artikel untuk SEO ekor panjang** (rute, curug, "wisata Garut").
+- [ ] **Versi Inggris (i18n).** Prioritas rendah selama target pasar domestik.
+- [ ] **Penegakan kapasitas di createBooking.** Ketersediaan per slot sudah tampil
+      di form, tapi server belum MENOLAK pesanan yang melebihi sisa kursi (perilaku
+      lama dipertahankan; pengelola menangani lewat alokasi). Putuskan bersama
+      pemilik apakah mau ditegakkan keras.
 
 ## Prioritas rendah
 

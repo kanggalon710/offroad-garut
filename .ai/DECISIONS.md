@@ -11,7 +11,55 @@ kutipan PRD, masalah, dan tindakan.
 
 ---
 
-## 2026-08-20 - Galeri Jeep memakai ulang carousel paket, bukan komponen baru
+## 2026-10-01 - GA4 dipasang tanpa dependensi, gtag.js langsung lewat next/script
+
+**Konteks.** Fase analitik butuh GA4 dengan event corong pemesanan.
+**Opsi.** (1) `@next/third-parties` (paket resmi Next). (2) gtag.js langsung lewat
+`next/script`, seperti yang sudah dipakai untuk Snap Midtrans.
+**Pilihan.** Opsi 2.
+**Alasan.** Menambah dependensi adalah keputusan keamanan (standar §10), dan yang
+dilakukan paket itu untuk GA cuma dua tag Script yang sama. `NEXT_PUBLIC_GA_ID`
+kosong berarti skrip tidak dimuat sama sekali, jadi dev/staging tidak mengotori data.
+**Konsekuensi.** Kalau nanti butuh GTM atau consent mode, evaluasi ulang paketnya.
+
+## 2026-10-01 - Ulasan wajib moderasi dan terikat booking, bukan form bebas
+
+**Konteks.** Riset kompetitor menempatkan ulasan sebagai sinyal kepercayaan nomor
+satu; perlu diputuskan siapa boleh menulis dan kapan tampil.
+**Opsi.** (1) Form bebas siapa saja. (2) Terikat booking lunas yang tanggalnya sudah
+lewat, tampil setelah dimoderasi pengelola.
+**Pilihan.** Opsi 2, dengan edit ulasan mengembalikannya ke antrean moderasi.
+**Alasan.** Ulasan palsu di halaman terindeks lebih merusak daripada tidak ada
+ulasan; AggregateRating di JSON-LD hanya boleh berisi ulasan yang benar-benar tampil
+(markup yang berbeda dari layar adalah pelanggaran Google). Snapshot `authorName`
+dipakai supaya ulasan tayang tidak berubah saat akun diganti nama.
+**Konsekuensi.** Ulasan baru tidak langsung tampil; pengelola harus membuka /ulasan.
+
+## 2026-10-01 - Diskon voucher jadi item bernilai negatif di Midtrans
+
+**Konteks.** Midtrans mewajibkan jumlah `item_details` sama dengan `gross_amount`.
+**Opsi.** (1) Mengecilkan harga item paket secara proporsional. (2) Item diskon
+bernilai negatif.
+**Pilihan.** Opsi 2.
+**Alasan.** Harga paket di tagihan tetap sama dengan yang tampil di layar (aturan
+konsistensi harga), dan diskon terlihat eksplisit di rincian pembayaran pelanggan.
+`hitungDiskon` juga menahan total minimal Rp1.000 karena Midtrans menolak tagihan nol.
+**Konsekuensi.** Laporan pendapatan membaca `bookings.total_idr` yang sudah neto;
+kolom `discount_idr` menyimpan besarnya potongan untuk audit.
+
+## 2026-10-01 - Isi kebijakan pembatalan ditulis sebagai DRAF satu-sumber
+
+**Konteks.** Halaman kebijakan dibutuhkan sebagai sinyal kepercayaan, tapi angka
+refund dan batas jam adalah aturan bisnis milik pemilik yang belum bisa ditanyakan.
+**Opsi.** (1) Menunda seluruh fitur sampai pemilik menjawab. (2) Menulis draf wajar
+mengikuti praktik industri (24 jam), satu sumber di `src/lib/kebijakan.ts`, dan
+mencatatnya sebagai penghalang rilis di TODO/STATE.
+**Pilihan.** Opsi 2, di branch dev saja.
+**Alasan.** Konstanta `BATAS_JAM_PEMBATALAN` dipakai halaman kebijakan, lencana
+kartu harga, DAN aturan server batal/pindah mandiri, jadi mengubah keputusan pemilik
+nanti adalah perubahan satu file. Menunda berarti kehilangan seluruh paket
+kepercayaan karena satu angka.
+**Konsekuensi.** `main` TIDAK boleh menerima ini sebelum pemilik mengesahkan isinya.
 
 **Konteks.** Pemilik minta foto Jeep bisa diklik untuk memperbesar dengan tombol panah
 untuk berpindah gambar. `PackageGalleryCarousel` sudah melakukan persis itu.
