@@ -12,6 +12,7 @@ import { Container, Section, SectionHeading } from "@/components/shared/containe
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { RatingStars } from "@/components/ui/rating-stars";
 import { PAKET_DIJEDA_JUDUL } from "@/lib/constants";
 import type { PackageStatus } from "@/lib/db/schema";
 import { site } from "@/lib/site";
@@ -26,6 +27,8 @@ export type PackageCard = {
   pricePerPaxIdr: number;
   minPax: number;
   status: PackageStatus;
+  /** Agregat ulasan tayang; null kalau paket belum pernah diulas. */
+  rating: { rataRata: number; jumlah: number } | null;
   images: { imageUrl: string; alt: string | null }[];
 };
 
@@ -113,6 +116,14 @@ export function PackageList({
 
                   <div className="flex flex-1 flex-col p-5">
                     <h3 className="text-title font-bold">{pkg.name}</h3>
+
+                    {pkg.rating ? (
+                      <RatingStars
+                        value={pkg.rating.rataRata}
+                        count={pkg.rating.jumlah}
+                        className="mt-1.5"
+                      />
+                    ) : null}
 
                     <div className="mt-2 flex flex-wrap gap-2">
                       {pkg.status === "dijeda" ? (

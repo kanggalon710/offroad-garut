@@ -8,6 +8,16 @@ import { getServerApi } from "@/server/caller";
 /** Halaman yang selalu ada, tidak bergantung database. */
 const RUTE_STATIS: MetadataRoute.Sitemap = [
   { url: urlPenuh("/"), changeFrequency: "weekly", priority: 1 },
+  {
+    url: urlPenuh("/kebijakan-pembatalan"),
+    changeFrequency: "monthly",
+    priority: 0.4,
+  },
+  {
+    url: urlPenuh("/syarat-ketentuan"),
+    changeFrequency: "monthly",
+    priority: 0.4,
+  },
 ];
 
 /**

@@ -4,6 +4,7 @@ import { bookingRouter } from "./booking";
 import { galleryRouter } from "./gallery";
 import { laporanRouter } from "./laporan";
 import { pembaruanRouter } from "./pembaruan";
+import { reviewRouter } from "./review";
 import { seoRouter } from "./seo";
 import { userRouter } from "./user";
 
@@ -14,6 +15,7 @@ export const appRouter = router({
   gallery: galleryRouter,
   laporan: laporanRouter,
   pembaruan: pembaruanRouter,
+  review: reviewRouter,
   seo: seoRouter,
 });
 

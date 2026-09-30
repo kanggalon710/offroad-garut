@@ -5,6 +5,7 @@ import {
   Check,
   Image as ImageIcon,
   PackageX,
+  Plus,
   Star,
   Trash2,
   Upload,
@@ -32,8 +33,20 @@ import { Select } from "@/components/ui/select";
 import { LoadingState } from "@/components/ui/loading-state";
 import { useToast } from "@/components/ui/toast";
 import { PACKAGE_STATUS_OPTIONS } from "@/lib/constants";
-import type { PackageStatus } from "@/lib/db/schema";
+import type { ItineraryItem, PackageStatus } from "@/lib/db/schema";
 import { api } from "@/trpc/client";
+
+/**
+ * Daftar termasuk/belum termasuk diedit sebagai textarea satu butir per
+ * baris: jauh lebih cepat dipakai pengelola daripada satu input per butir,
+ * dan bentuk datanya memang cuma daftar string.
+ */
+function parseDaftarBaris(teks: string): string[] {
+  return teks
+    .split("\n")
+    .map((baris) => baris.trim())
+    .filter(Boolean);
+}
 
 export function PackageEditorClient({ packageId }: { packageId: string }) {
   const utils = api.useUtils();
@@ -52,6 +65,9 @@ export function PackageEditorClient({ packageId }: { packageId: string }) {
   const [minPax, setMinPax] = useState(3);
   const [maxPax, setMaxPax] = useState(100);
   const [status, setStatus] = useState<PackageStatus>("aktif");
+  const [itinerary, setItinerary] = useState<ItineraryItem[]>([]);
+  const [includedText, setIncludedText] = useState("");
+  const [notIncludedText, setNotIncludedText] = useState("");
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -72,6 +88,9 @@ export function PackageEditorClient({ packageId }: { packageId: string }) {
       setMinPax(p.minPax);
       setMaxPax(p.maxPax);
       setStatus(p.status);
+      setItinerary(p.itinerary ?? []);
+      setIncludedText((p.included ?? []).join("\n"));
+      setNotIncludedText((p.notIncluded ?? []).join("\n"));
     }
   }, [query.data]);
 
@@ -126,6 +145,14 @@ export function PackageEditorClient({ packageId }: { packageId: string }) {
       minPax,
       maxPax,
       status,
+      itinerary: itinerary
+        .map((langkah) => ({
+          judul: langkah.judul.trim(),
+          deskripsi: langkah.deskripsi?.trim() || undefined,
+        }))
+        .filter((langkah) => langkah.judul.length > 0),
+      included: parseDaftarBaris(includedText),
+      notIncluded: parseDaftarBaris(notIncludedText),
     });
   }
 
@@ -390,6 +417,120 @@ export function PackageEditorClient({ packageId }: { packageId: string }) {
               rows={3}
             />
           </Field>
+
+          {/* Linimasa perjalanan. Tampil di halaman detail paket sebagai
+              "Urutan perjalanan"; kosong berarti seksinya tidak muncul. */}
+          <fieldset className="rounded-[var(--radius-control)] border border-border p-4">
+            <legend className="px-1 text-meta font-semibold">
+              Urutan perjalanan (itinerary)
+            </legend>
+            <p className="text-legal text-muted-foreground">
+              Langkah demi langkah rute paket ini, misal &quot;Kumpul di
+              basecamp&quot; lalu &quot;Trek kebun teh&quot;. Kosongkan kalau
+              belum mau menampilkan seksi ini.
+            </p>
+
+            <ol className="mt-3 space-y-3">
+              {itinerary.map((langkah, urutan) => (
+                <li
+                  key={urutan}
+                  className="flex flex-col gap-2 sm:flex-row sm:items-start"
+                >
+                  <span className="mt-2.5 hidden w-6 shrink-0 text-meta font-bold text-muted-foreground sm:block">
+                    {urutan + 1}.
+                  </span>
+                  <div className="grid flex-1 gap-2 sm:grid-cols-2">
+                    <Input
+                      aria-label={`Judul langkah ${urutan + 1}`}
+                      placeholder="Judul langkah, mis. Kumpul di basecamp"
+                      value={langkah.judul}
+                      onChange={(e) =>
+                        setItinerary((prev) =>
+                          prev.map((item, i) =>
+                            i === urutan
+                              ? { ...item, judul: e.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                    <Input
+                      aria-label={`Keterangan langkah ${urutan + 1}`}
+                      placeholder="Keterangan singkat (opsional)"
+                      value={langkah.deskripsi ?? ""}
+                      onChange={(e) =>
+                        setItinerary((prev) =>
+                          prev.map((item, i) =>
+                            i === urutan
+                              ? { ...item, deskripsi: e.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 text-destructive hover:bg-destructive/10"
+                    aria-label={`Hapus langkah ${urutan + 1}`}
+                    onClick={() =>
+                      setItinerary((prev) =>
+                        prev.filter((_, i) => i !== urutan),
+                      )
+                    }
+                  >
+                    <Trash2 className="size-4" aria-hidden="true" />
+                  </Button>
+                </li>
+              ))}
+            </ol>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-3 min-h-11"
+              disabled={itinerary.length >= 20}
+              onClick={() =>
+                setItinerary((prev) => [...prev, { judul: "", deskripsi: "" }])
+              }
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Tambah langkah
+            </Button>
+          </fieldset>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              id="pkg-included"
+              label="Sudah termasuk"
+              hint="Satu butir per baris. Kosongkan untuk memakai daftar bawaan situs."
+            >
+              <Textarea
+                id="pkg-included"
+                value={includedText}
+                onChange={(e) => setIncludedText(e.target.value)}
+                rows={5}
+                placeholder={"Jeep beserta driver berpengalaman\nBahan bakar sepanjang rute"}
+              />
+            </Field>
+
+            <Field
+              id="pkg-not-included"
+              label="Belum termasuk"
+              hint="Satu butir per baris. Kosongkan untuk memakai daftar bawaan situs."
+            >
+              <Textarea
+                id="pkg-not-included"
+                value={notIncludedText}
+                onChange={(e) => setNotIncludedText(e.target.value)}
+                rows={5}
+                placeholder={"Tiket masuk objek wisata tertentu\nTip untuk driver (sukarela)"}
+              />
+            </Field>
+          </div>
 
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Field id="pkg-price" label="Harga / Pax (IDR)" required>

@@ -1,4 +1,11 @@
-import { Check, Clock, MapPin, PauseCircle, Users } from "lucide-react";
+import {
+  Check,
+  Clock,
+  MapPin,
+  PauseCircle,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -7,17 +14,21 @@ import { TRPCError } from "@trpc/server";
 
 import { MeetingMapLoader } from "@/components/domain/meeting-map-loader";
 import { GaleriCarousel } from "@/components/domain/galeri-carousel";
+import { LacakLihatPaket } from "@/components/domain/lacak-lihat-paket";
+import { UlasanPaket } from "@/components/domain/ulasan-paket";
 import { Container } from "@/components/shared/container";
 import { JsonLd } from "@/components/shared/json-ld";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { RatingStars } from "@/components/ui/rating-stars";
 import {
   PAKET_DIJEDA_JUDUL,
   PAKET_DIJEDA_KETERANGAN,
   SLUG_PAKET_DUMMY,
 } from "@/lib/constants";
 import { catatKegagalanDatabase } from "@/lib/db/errors";
+import { PEMBATALAN_RINGKAS } from "@/lib/kebijakan";
 import {
   canonical,
   paketJsonLd,
@@ -30,7 +41,12 @@ import { getServerApi } from "@/server/caller";
 
 const FALLBACK_IMAGE = "/images/paket-kebun-teh.jpg";
 
-const included = [
+/**
+ * Daftar bawaan untuk paket yang kolom included/not_included-nya belum
+ * diisi pengelola. Begitu diisi lewat halaman kelola paket, nilai dari
+ * database yang dipakai.
+ */
+const INCLUDED_BAWAAN = [
   "Jeep beserta driver berpengalaman",
   "Bahan bakar sepanjang rute",
   "Asuransi perjalanan peserta",
@@ -38,7 +54,7 @@ const included = [
   "Dokumentasi foto oleh driver",
 ];
 
-const notIncluded = [
+const NOT_INCLUDED_BAWAAN = [
   "Makan dan minum di luar rute (bisa ditambahkan saat memesan)",
   "Dokumentasi drone dan fotografer (bisa ditambahkan saat memesan)",
   "Tiket masuk objek wisata tertentu",
@@ -105,6 +121,16 @@ export default async function PackageDetailPage({ params }: PageProps) {
 
   if (!pkg) notFound();
 
+  const api = await getServerApi();
+  const ulasan = await api.review.byPaket({ packageId: pkg.id });
+
+  // Daftar dari database kalau sudah diisi pengelola, bawaan kalau belum.
+  const itinerary = pkg.itinerary ?? [];
+  const included = pkg.included?.length ? pkg.included : INCLUDED_BAWAAN;
+  const notIncluded = pkg.notIncluded?.length
+    ? pkg.notIncluded
+    : NOT_INCLUDED_BAWAAN;
+
   // Paket dijeda halamannya sengaja tetap hidup dan tetap terindeks. Yang
   // berubah cuma tombolnya, plus penanda OutOfStock di data terstruktur.
   const dijeda = pkg.status === "dijeda";
@@ -115,8 +141,10 @@ export default async function PackageDetailPage({ params }: PageProps) {
   return (
     <>
       {/* Harga di Product dibaca dari paket yang sama dengan yang dirender
-          di bawah, jadi tidak bisa berbeda dari angka yang dilihat tamu. */}
-      <JsonLd data={paketJsonLd(pkg)} />
+          di bawah, jadi tidak bisa berbeda dari angka yang dilihat tamu.
+          AggregateRating memakai agregat yang sama dengan seksi ulasan. */}
+      <JsonLd data={paketJsonLd(pkg, ulasan)} />
+      <LacakLihatPaket nama={pkg.name} harga={pkg.pricePerPaxIdr} />
       <JsonLd
         data={remahRotiJsonLd([
           { name: "Beranda", path: "/" },
@@ -176,12 +204,55 @@ export default async function PackageDetailPage({ params }: PageProps) {
                 </Badge>
               </div>
 
+              {ulasan.jumlah > 0 ? (
+                <RatingStars
+                  value={ulasan.rataRata}
+                  count={ulasan.jumlah}
+                  className="mt-3"
+                />
+              ) : null}
+
               {pkg.description ? (
                 <p className="mt-5 max-w-2xl leading-relaxed text-muted-foreground">
                   {pkg.description}
                 </p>
               ) : null}
             </div>
+
+            {itinerary.length > 0 ? (
+              <section aria-labelledby="judul-itinerary">
+                <h2 id="judul-itinerary" className="text-title font-bold">
+                  Urutan perjalanan
+                </h2>
+                <ol className="mt-4 space-y-0">
+                  {itinerary.map((langkah, urutan) => (
+                    <li
+                      key={`${langkah.judul}-${urutan}`}
+                      className="relative flex gap-4 pb-6 last:pb-0"
+                    >
+                      {/* Garis penghubung linimasa antar langkah */}
+                      {urutan < itinerary.length - 1 ? (
+                        <span
+                          className="absolute left-[15px] top-8 h-[calc(100%-2rem)] w-px bg-border"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-meta font-bold text-primary">
+                        {urutan + 1}
+                      </span>
+                      <div className="pt-1">
+                        <p className="font-semibold">{langkah.judul}</p>
+                        {langkah.deskripsi ? (
+                          <p className="mt-1 text-meta text-muted-foreground">
+                            {langkah.deskripsi}
+                          </p>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ) : null}
 
             <div className="grid gap-6 sm:grid-cols-2">
               <Card className="p-5">
@@ -215,6 +286,12 @@ export default async function PackageDetailPage({ params }: PageProps) {
               </Card>
             </div>
 
+            <UlasanPaket
+              daftar={ulasan.daftar}
+              rataRata={ulasan.rataRata}
+              jumlah={ulasan.jumlah}
+            />
+
             {/* AC-GEOLOCATION-1: peta titik kumpul di halaman detail paket */}
             <section id="titik-kumpul-paket">
               <h2 className="text-title font-bold">Titik kumpul</h2>
@@ -247,6 +324,24 @@ export default async function PackageDetailPage({ params }: PageProps) {
                   {formatIDR(pkg.pricePerPaxIdr * pkg.minPax)}
                 </span>
                 . Tidak ada biaya administrasi tambahan.
+              </p>
+
+              {/* Sinyal kepercayaan di samping tombol pesan: aturan
+                  pembatalannya jelas dan bisa dibaca sebelum membayar. */}
+              <p className="mt-3 flex items-start gap-2 text-meta text-muted-foreground">
+                <ShieldCheck
+                  className="mt-0.5 size-4 shrink-0 text-success"
+                  aria-hidden="true"
+                />
+                <span>
+                  {PEMBATALAN_RINGKAS}.{" "}
+                  <Link
+                    href="/kebijakan-pembatalan"
+                    className="underline underline-offset-4 hover:text-primary"
+                  >
+                    Baca aturannya
+                  </Link>
+                </span>
               </p>
 
               {dijeda ? (

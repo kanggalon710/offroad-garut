@@ -3,12 +3,17 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import Script from "next/script";
 
+import { ShieldCheck } from "lucide-react";
+import Link from "next/link";
+
 import { env } from "@/env";
 import { BookingForm } from "@/components/domain/booking-form";
 import { Container } from "@/components/shared/container";
 import { Alert } from "@/components/ui/alert";
+import { RatingStars } from "@/components/ui/rating-stars";
 import { auth } from "@/lib/auth";
 import { catatKegagalanDatabase } from "@/lib/db/errors";
+import { PEMBATALAN_RINGKAS } from "@/lib/kebijakan";
 import { getServerApi } from "@/server/caller";
 
 export const metadata: Metadata = {
@@ -51,6 +56,27 @@ export default async function BookingPage({ searchParams }: PageProps) {
       env.NODE_ENV === "development" ? diagnosis.message : null;
   }
 
+  // Agregat ulasan seluruh paket, ditampilkan dekat form sebagai sinyal
+  // kepercayaan. Gagal dimuat bukan masalah: barisnya cuma tidak muncul.
+  let ulasanTotal: { rataRata: number; jumlah: number } | null = null;
+  try {
+    const api = await getServerApi();
+    const ringkasan = await api.review.ringkasanSemuaPaket();
+    const jumlah = ringkasan.reduce((total, item) => total + item.jumlah, 0);
+    if (jumlah > 0) {
+      const totalNilai = ringkasan.reduce(
+        (total, item) => total + item.rataRata * item.jumlah,
+        0,
+      );
+      ulasanTotal = {
+        jumlah,
+        rataRata: Math.round((totalNilai / jumlah) * 10) / 10,
+      };
+    }
+  } catch (error) {
+    catatKegagalanDatabase("booking-ulasan", error);
+  }
+
   let userPhone = "";
   try {
     const api = await getServerApi();
@@ -77,6 +103,32 @@ export default async function BookingPage({ searchParams }: PageProps) {
           Isi tanggal, jumlah orang, dan data kontak. Total biaya dihitung
           langsung di sebelah kanan sebelum kamu membayar.
         </p>
+
+        {/* Sinyal kepercayaan dekat form: aturan pembatalan dan rating,
+            dua jawaban yang paling sering dicari orang sebelum membayar. */}
+        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-meta text-muted-foreground">
+          <span className="flex items-center gap-2">
+            <ShieldCheck
+              className="size-4 shrink-0 text-success"
+              aria-hidden="true"
+            />
+            <span>
+              {PEMBATALAN_RINGKAS}.{" "}
+              <Link
+                href="/kebijakan-pembatalan"
+                className="underline underline-offset-4 hover:text-primary"
+              >
+                Baca aturannya
+              </Link>
+            </span>
+          </span>
+          {ulasanTotal ? (
+            <RatingStars
+              value={ulasanTotal.rataRata}
+              count={ulasanTotal.jumlah}
+            />
+          ) : null}
+        </div>
 
         <div className="mt-8">
           {loadFailed ? (

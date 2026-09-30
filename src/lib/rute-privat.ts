@@ -20,6 +20,7 @@ export const RUTE_PENGELOLA = [
   "/pembaruan",
   "/seo",
   "/laporan",
+  "/ulasan",
 ] as const;
 
 /**

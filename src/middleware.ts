@@ -48,5 +48,6 @@ export const config = {
     "/pembaruan/:path*",
     "/seo/:path*",
     "/laporan/:path*",
+    "/ulasan/:path*",
   ],
 };

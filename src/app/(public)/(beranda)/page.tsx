@@ -56,7 +56,13 @@ type HasilPaket =
 async function loadPackages(): Promise<HasilPaket> {
   try {
     const api = await getServerApi();
-    const rows = await api.booking.getPackages({ limit: 6 });
+    const [rows, ringkasanUlasan] = await Promise.all([
+      api.booking.getPackages({ limit: 6 }),
+      api.review.ringkasanSemuaPaket(),
+    ]);
+    const ratingPerPaket = new Map(
+      ringkasanUlasan.map((item) => [item.packageId, item]),
+    );
 
     return {
       status: "ok",
@@ -69,6 +75,7 @@ async function loadPackages(): Promise<HasilPaket> {
         pricePerPaxIdr: pkg.pricePerPaxIdr,
         minPax: pkg.minPax,
         status: pkg.status,
+        rating: ratingPerPaket.get(pkg.id) ?? null,
         images: pkg.images.map((image) => ({
           imageUrl: image.imageUrl,
           alt: image.alt,

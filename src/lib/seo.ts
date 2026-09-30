@@ -113,8 +113,15 @@ type PaketUntukJsonLd = {
  * Satu paket sebagai produk wisata. `Offer` memakai harga per orang, yang
  * sama persis dengan angka yang tampil di halaman; harga yang berbeda
  * antara markup dan layar akan ditandai Google sebagai pelanggaran.
+ *
+ * `rating` diisi dari agregat ulasan berstatus tayang, sumber yang sama
+ * dengan seksi ulasan di halaman. Hanya disertakan kalau memang ada
+ * ulasan: AggregateRating tanpa ulasan yang terlihat adalah cloaking.
  */
-export function paketJsonLd(pkg: PaketUntukJsonLd) {
+export function paketJsonLd(
+  pkg: PaketUntukJsonLd,
+  rating?: { rataRata: number; jumlah: number },
+) {
   const alamat = urlPenuh(`/paket/${pkg.slug}`);
 
   return {
@@ -124,6 +131,17 @@ export function paketJsonLd(pkg: PaketUntukJsonLd) {
     name: pkg.name,
     url: alamat,
     ...(pkg.description ? { description: pkg.description } : {}),
+    ...(rating && rating.jumlah > 0
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: rating.rataRata,
+            reviewCount: rating.jumlah,
+            bestRating: 5,
+            worstRating: 1,
+          },
+        }
+      : {}),
     image: pkg.images.map((image) => urlPenuh(image.imageUrl)),
     brand: { "@type": "Brand", name: site.name },
     offers: {
