@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { env } from "@/env";
@@ -17,9 +17,12 @@ import {
   SLUG_PAKET_DUMMY,
   TIME_SLOT_VALUES,
 } from "@/lib/constants";
+import { BATAS_JAM_PEMBATALAN, masihDalamBatasUbah } from "@/lib/kebijakan";
+import { sendOrderChangeAlertToOwner } from "@/lib/whatsapp";
 import {
   addOnServices,
   bookingAddOns,
+  bookingAllocations,
   bookings,
   jeepGalleries,
   jeeps,
@@ -28,7 +31,13 @@ import {
   packages,
   payments,
   users,
+  vouchers,
 } from "@/lib/db/schema";
+import {
+  alasanVoucherDitolak,
+  hitungDiskon,
+  seragamkanKode,
+} from "@/lib/voucher";
 import { createSnapTransaction, getTransactionStatus, mapTransactionStatus } from "@/lib/midtrans";
 import { generateBookingCode, normalizePhone } from "@/lib/utils";
 import { protectedProcedure, publicProcedure, router } from "../trpc";
@@ -212,27 +221,20 @@ export const bookingRouter = router({
         throw new TRPCError({ code: "NOT_FOUND", message: "Paket tidak ditemukan" });
       }
 
-      // 2. Hitung total kapasitas harian (semua jeep aktif)
+      // 2. Hitung total kapasitas per keberangkatan (semua jeep aktif).
+      // Armada yang sama melayani pagi dan siang, jadi kapasitasnya
+      // berlaku per slot, bukan per hari.
       const jeepRows = await ctx.db
         .select({ capacity: jeeps.capacity })
         .from(jeeps)
         .where(and(eq(jeeps.status, "active"), isNull(jeeps.deletedAt)));
 
-      const dailyCapacity = jeepRows.reduce((sum, r) => sum + r.capacity, 0);
+      const kapasitasPerSlot = jeepRows.reduce((sum, r) => sum + r.capacity, 0);
 
-      // Tidak ada jeep sama sekali = semua tanggal tidak tersedia
-      if (dailyCapacity === 0) {
-        const result: Record<string, boolean> = {};
-        for (let i = 0; i < input.daysAhead; i += 1) {
-          const d = new Date(today);
-          d.setDate(d.getDate() + i);
-          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-          result[key] = false;
-        }
-        return result;
-      }
-
-      // 3. Ambil semua pesanan aktif dalam rentang tanggal
+      // 3. Ambil okupansi per tanggal per slot dalam rentang tanggal.
+      // SEMUA paket dihitung, bukan hanya paket yang sedang dilihat:
+      // armadanya satu dan dipakai bergantian oleh semua paket, jadi
+      // pesanan paket lain di jam yang sama ikut memakan kursi.
       const formatIso = (d: Date): string => {
         const y = d.getFullYear();
         const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -244,43 +246,48 @@ export const bookingRouter = router({
       endDate.setDate(endDate.getDate() + input.daysAhead);
       const endStr = formatIso(endDate);
 
-      const occupiedRows = await ctx.db
-        .select({
-          date: bookings.bookingDate,
-          totalPax: sql<number>`COALESCE(SUM(${bookings.paxCount}), 0)`,
-        })
-        .from(bookings)
-        .where(
-          and(
-            eq(bookings.packageId, input.packageId),
-            gte(bookings.bookingDate, todayStr),
-            lte(bookings.bookingDate, endStr),
-            inArray(bookings.status, [
-              "confirmed",
-              "completed",
-            ]),
-            isNull(bookings.deletedAt),
-          ),
-        )
-        .groupBy(bookings.bookingDate);
+      const occupiedRows =
+        kapasitasPerSlot > 0
+          ? await ctx.db
+              .select({
+                date: bookings.bookingDate,
+                slot: bookings.timeSlot,
+                totalPax: sql<number>`COALESCE(SUM(${bookings.paxCount}), 0)`,
+              })
+              .from(bookings)
+              .where(
+                and(
+                  gte(bookings.bookingDate, todayStr),
+                  lte(bookings.bookingDate, endStr),
+                  // "paid" ikut dihitung: pesanan lunas yang belum
+                  // dialokasikan jeep tetap akan membutuhkan kursi.
+                  inArray(bookings.status, ["paid", "confirmed", "completed"]),
+                  isNull(bookings.deletedAt),
+                ),
+              )
+              .groupBy(bookings.bookingDate, bookings.timeSlot)
+          : [];
 
       const occupiedMap = new Map<string, number>();
       for (const row of occupiedRows) {
         const dateKey = typeof row.date === "string"
           ? row.date
           : (row.date as unknown as Date).toISOString().slice(0, 10);
-        occupiedMap.set(dateKey, Number(row.totalPax));
+        occupiedMap.set(`${dateKey}|${row.slot}`, Number(row.totalPax));
       }
 
-      // 4. Bangun hasil untuk N hari ke depan
-      const result: Record<string, boolean> = {};
+      // 4. Sisa kursi per tanggal per slot untuk N hari ke depan.
+      const result: Record<string, Record<string, number>> = {};
       for (let i = 0; i < input.daysAhead; i += 1) {
         const d = new Date(today);
         d.setDate(d.getDate() + i);
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-        const occupied = occupiedMap.get(key) ?? 0;
-        // Toleransi 1 kursi agar tidak terlalu ketat (1 kursi kosong = tetap tersedia)
-        result[key] = occupied < dailyCapacity;
+        const key = formatIso(d);
+        const slots: Record<string, number> = {};
+        for (const slot of TIME_SLOT_VALUES) {
+          const occupied = occupiedMap.get(`${key}|${slot}`) ?? 0;
+          slots[slot] = Math.max(0, kapasitasPerSlot - occupied);
+        }
+        result[key] = slots;
       }
 
       return result;
@@ -292,6 +299,50 @@ export const bookingRouter = router({
    * kegagalan di tengah tidak meninggalkan pesanan gantung tanpa
    * jalur pembayaran (AC-PERFORMA-3).
    */
+  /**
+   * Pratinjau diskon untuk form booking. Subtotal di sini berasal dari
+   * kalkulator klien dan HANYA menentukan angka pratinjau; saat pesanan
+   * benar-benar dibuat, createBooking menghitung ulang subtotal dan
+   * diskon dari database, jadi memalsukan pratinjau tidak menghasilkan
+   * apa-apa.
+   */
+  validasiVoucher: protectedProcedure
+    .input(
+      z.object({
+        code: z.string().trim().min(2).max(40),
+        subtotalIdr: z.number().int().min(0),
+        paxCount: z.number().int().min(1),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const kode = seragamkanKode(input.code);
+      const [voucher] = await ctx.db
+        .select()
+        .from(vouchers)
+        .where(and(eq(vouchers.code, kode), isNull(vouchers.deletedAt)))
+        .limit(1);
+
+      if (!voucher) {
+        return { valid: false as const, pesan: "Kode promo tidak ditemukan." };
+      }
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const alasan = alasanVoucherDitolak(
+        voucher,
+        input.subtotalIdr,
+        input.paxCount,
+        todayStr,
+      );
+      if (alasan) return { valid: false as const, pesan: alasan };
+
+      return {
+        valid: true as const,
+        code: voucher.code,
+        description: voucher.description,
+        diskonIdr: hitungDiskon(voucher, input.subtotalIdr),
+      };
+    }),
+
   createBooking: protectedProcedure
     .input(
       z.object({
@@ -311,6 +362,11 @@ export const bookingRouter = router({
          * memalsukannya mustahil, bukan sekadar tervalidasi.
          */
         addOns: z.array(z.string().uuid()).max(20).optional(),
+        /**
+         * Hanya kodenya. Besar diskon SELALU dihitung ulang di sini dari
+         * baris voucher di database, bukan dari pratinjau di peramban.
+         */
+        voucherCode: z.string().trim().min(2).max(40).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -420,8 +476,65 @@ export const bookingRouter = router({
 
       const grandTotalIdr = totalIdr + addOnTotal;
 
+      // Voucher divalidasi terhadap subtotal yang BARU dihitung server di
+      // atas. Kuota baru diklaim di dalam transaksi supaya dua pemesan
+      // serentak tidak bisa memakai slot terakhir yang sama.
+      let voucherDipakai: { id: string; code: string; diskonIdr: number } | null =
+        null;
+      if (input.voucherCode) {
+        const kode = seragamkanKode(input.voucherCode);
+        const [voucher] = await ctx.db
+          .select()
+          .from(vouchers)
+          .where(and(eq(vouchers.code, kode), isNull(vouchers.deletedAt)))
+          .limit(1);
+
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const alasan = voucher
+          ? alasanVoucherDitolak(voucher, grandTotalIdr, input.paxCount, todayStr)
+          : "Kode promo tidak ditemukan.";
+        if (!voucher || alasan) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: alasan ?? "Kode promo tidak ditemukan.",
+          });
+        }
+
+        voucherDipakai = {
+          id: voucher.id,
+          code: voucher.code,
+          diskonIdr: hitungDiskon(voucher, grandTotalIdr),
+        };
+      }
+
+      const diskonIdr = voucherDipakai?.diskonIdr ?? 0;
+      const totalDitagih = grandTotalIdr - diskonIdr;
+
       const hasil = await ctx.db.transaction(async (tx) => {
         const bookingId = randomUUID();
+
+        if (voucherDipakai) {
+          // UPDATE berkondisi: kalau kuota sudah habis karena pesanan lain
+          // yang menyalip, tidak ada baris yang berubah dan pesanan batal.
+          const klaim = await tx
+            .update(vouchers)
+            .set({
+              usedCount: sql`${vouchers.usedCount} + 1`,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(vouchers.id, voucherDipakai.id),
+                sql`(${vouchers.quota} IS NULL OR ${vouchers.usedCount} < ${vouchers.quota})`,
+              ),
+            );
+          if (klaim[0].affectedRows === 0) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Kuota kode promo ini baru saja habis.",
+            });
+          }
+        }
 
         await tx
           .insert(bookings)
@@ -434,7 +547,9 @@ export const bookingRouter = router({
             bookingDate: input.bookingDate,
             timeSlot: input.timeSlot,
             paxCount: input.paxCount,
-            totalIdr: grandTotalIdr,
+            totalIdr: totalDitagih,
+            voucherCode: voucherDipakai?.code ?? null,
+            discountIdr: diskonIdr,
             status: "awaiting_payment",
             contactName: input.contactName,
             contactPhone: phone,
@@ -469,7 +584,7 @@ export const bookingRouter = router({
         // seluruh transaksi: tidak ada pesanan tanpa jalur bayar.
         const snap = await createSnapTransaction({
           orderId: booking.bookingCode,
-          grossAmount: grandTotalIdr,
+          grossAmount: totalDitagih,
           customer: {
             name: input.contactName,
             email: ctx.user.email,
@@ -488,6 +603,18 @@ export const bookingRouter = router({
               quantity: item.quantity,
               name: item.name,
             })),
+            // Midtrans mewajibkan jumlah item sama dengan gross_amount,
+            // jadi diskon masuk sebagai item bernilai negatif.
+            ...(voucherDipakai && diskonIdr > 0
+              ? [
+                  {
+                    id: voucherDipakai.id,
+                    price: -diskonIdr,
+                    quantity: 1,
+                    name: `Diskon (${voucherDipakai.code})`,
+                  },
+                ]
+              : []),
           ],
           finishUrl: `${env.NEXT_PUBLIC_APP_URL}/ticket/${booking.bookingCode}`,
         });
@@ -498,7 +625,7 @@ export const bookingRouter = router({
         await tx.insert(payments).values({
           id: randomUUID(),
           bookingId: booking.id,
-          amountIdr: grandTotalIdr,
+          amountIdr: totalDitagih,
           status: "pending",
           metadata: {
             snapToken: snap.token,
@@ -508,7 +635,7 @@ export const bookingRouter = router({
 
         return {
           bookingCode: booking.bookingCode,
-          totalIdr: grandTotalIdr,
+          totalIdr: totalDitagih,
           snapToken: snap.token,
           snapRedirectUrl: snap.redirectUrl,
         };
@@ -681,4 +808,207 @@ export const bookingRouter = router({
       .orderBy(desc(bookings.createdAt))
       .limit(20);
   }),
+
+  /**
+   * Pembatalan mandiri oleh tamu, mengikuti kebijakan pembatalan yang
+   * tayang di /kebijakan-pembatalan: pesanan yang belum dibayar bisa
+   * dibatalkan kapan saja, yang sudah dibayar hanya sampai batas jam
+   * kebijakan sebelum keberangkatan. Refund tetap diproses manual oleh
+   * pengelola lewat WhatsApp; status refund TIDAK diubah di sini.
+   */
+  batalkanPesananSaya: protectedProcedure
+    .input(z.object({ bookingId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const [baris] = await ctx.db
+        .select({ booking: bookings, pkg: packages })
+        .from(bookings)
+        .innerJoin(packages, eq(packages.id, bookings.packageId))
+        .where(
+          and(
+            eq(bookings.id, input.bookingId),
+            eq(bookings.userId, ctx.user.id),
+            isNull(bookings.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (!baris) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Pesanan tidak ditemukan" });
+      }
+      const { booking, pkg } = baris;
+
+      if (booking.status === "cancelled" || booking.status === "completed") {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Pesanan ini sudah selesai atau sudah dibatalkan.",
+        });
+      }
+
+      const sudahBayar = booking.status === "paid" || booking.status === "confirmed";
+      if (sudahBayar && !masihDalamBatasUbah(booking.bookingDate, booking.timeSlot)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Pembatalan mandiri hanya bisa sampai ${BATAS_JAM_PEMBATALAN} jam sebelum keberangkatan. Hubungi kami lewat WhatsApp untuk dibantu.`,
+        });
+      }
+
+      await ctx.db.transaction(async (tx) => {
+        await tx
+          .update(bookings)
+          .set({ status: "cancelled", updatedAt: new Date() })
+          .where(eq(bookings.id, booking.id));
+        // Jeep yang tadinya dialokasikan langsung bebas dipakai pesanan lain.
+        await tx
+          .delete(bookingAllocations)
+          .where(eq(bookingAllocations.bookingId, booking.id));
+      });
+
+      // Notifikasi gagal tidak menggagalkan pembatalan yang sudah tercatat.
+      const notif = await sendOrderChangeAlertToOwner({
+        judul: "Pesanan Dibatalkan Tamu",
+        bookingCode: booking.bookingCode,
+        packageName: pkg.name,
+        contactName: booking.contactName,
+        contactPhone: booking.contactPhone,
+        detail: [
+          `Tanggal jalan: ${booking.bookingDate} ${booking.timeSlot}`,
+          sudahBayar
+            ? `Sudah dibayar ${booking.totalIdr.toLocaleString("id-ID")} - perlu proses refund manual.`
+            : "Belum dibayar, tidak ada refund.",
+        ],
+      });
+      if (!notif.ok) {
+        console.error(`[booking] notif pembatalan gagal: ${notif.reason}`);
+      }
+
+      return { ok: true as const, perluRefund: sudahBayar };
+    }),
+
+  /**
+   * Pindah jadwal mandiri, satu kali jalan tetap lewat aturan yang sama
+   * dengan pembatalan. Tanggal baru dicek ketersediaannya terhadap
+   * SELURUH armada aktif di slot itu sebelum dipindah.
+   */
+  jadwalUlangPesananSaya: protectedProcedure
+    .input(
+      z.object({
+        bookingId: z.string().uuid(),
+        bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal salah"),
+        timeSlot: z.string().refine((value) => TIME_SLOT_VALUES.includes(value), {
+          message: "Jam keberangkatan tidak tersedia",
+        }),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const [baris] = await ctx.db
+        .select({ booking: bookings, pkg: packages })
+        .from(bookings)
+        .innerJoin(packages, eq(packages.id, bookings.packageId))
+        .where(
+          and(
+            eq(bookings.id, input.bookingId),
+            eq(bookings.userId, ctx.user.id),
+            isNull(bookings.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (!baris) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Pesanan tidak ditemukan" });
+      }
+      const { booking, pkg } = baris;
+
+      if (booking.status === "cancelled" || booking.status === "completed") {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Pesanan ini sudah selesai atau sudah dibatalkan.",
+        });
+      }
+
+      const sudahBayar = booking.status === "paid" || booking.status === "confirmed";
+      if (sudahBayar && !masihDalamBatasUbah(booking.bookingDate, booking.timeSlot)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Pindah jadwal mandiri hanya bisa sampai ${BATAS_JAM_PEMBATALAN} jam sebelum keberangkatan. Hubungi kami lewat WhatsApp untuk dibantu.`,
+        });
+      }
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (new Date(`${input.bookingDate}T00:00:00`) < today) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Tanggal pengganti sudah lewat",
+        });
+      }
+
+      // Cek kapasitas tanggal+slot baru terhadap seluruh armada aktif.
+      const jeepRows = await ctx.db
+        .select({ capacity: jeeps.capacity })
+        .from(jeeps)
+        .where(and(eq(jeeps.status, "active"), isNull(jeeps.deletedAt)));
+      const kapasitas = jeepRows.reduce((sum, r) => sum + r.capacity, 0);
+
+      const [okupansi] = await ctx.db
+        .select({
+          totalPax: sql<number>`COALESCE(SUM(${bookings.paxCount}), 0)`,
+        })
+        .from(bookings)
+        .where(
+          and(
+            eq(bookings.bookingDate, input.bookingDate),
+            eq(bookings.timeSlot, input.timeSlot),
+            inArray(bookings.status, ["paid", "confirmed", "completed"]),
+            isNull(bookings.deletedAt),
+            ne(bookings.id, booking.id),
+          ),
+        );
+
+      const sisa = kapasitas - Number(okupansi?.totalPax ?? 0);
+      if (sisa < booking.paxCount) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "Tanggal dan jam pengganti sudah tidak cukup kursinya. Pilih tanggal lain atau hubungi kami lewat WhatsApp.",
+        });
+      }
+
+      const statusBaru =
+        booking.status === "confirmed" ? ("paid" as const) : booking.status;
+
+      await ctx.db.transaction(async (tx) => {
+        await tx
+          .update(bookings)
+          .set({
+            bookingDate: input.bookingDate,
+            timeSlot: input.timeSlot,
+            // Alokasi Jeep milik jadwal lama dilepas, jadi status turun
+            // kembali ke "paid" sampai pengelola mengalokasikan ulang.
+            status: statusBaru,
+            updatedAt: new Date(),
+          })
+          .where(eq(bookings.id, booking.id));
+        await tx
+          .delete(bookingAllocations)
+          .where(eq(bookingAllocations.bookingId, booking.id));
+      });
+
+      const notif = await sendOrderChangeAlertToOwner({
+        judul: "Jadwal Dipindah Tamu",
+        bookingCode: booking.bookingCode,
+        packageName: pkg.name,
+        contactName: booking.contactName,
+        contactPhone: booking.contactPhone,
+        detail: [
+          `Jadwal lama: ${booking.bookingDate} ${booking.timeSlot}`,
+          `Jadwal baru: ${input.bookingDate} ${input.timeSlot}`,
+          "Alokasi Jeep dilepas, perlu dialokasikan ulang.",
+        ],
+      });
+      if (!notif.ok) {
+        console.error(`[booking] notif pindah jadwal gagal: ${notif.reason}`);
+      }
+
+      return { ok: true as const };
+    }),
 });

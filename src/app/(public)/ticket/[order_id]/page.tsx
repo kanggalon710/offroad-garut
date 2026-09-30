@@ -224,6 +224,19 @@ export default async function TicketPage({ params }: PageProps) {
                 ))}
               </>
             ) : null}
+            {booking.discountIdr > 0 && booking.voucherCode ? (
+              <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
+                <dt className="text-muted-foreground">
+                  Kode promo{" "}
+                  <span className="font-mono font-semibold text-foreground">
+                    {booking.voucherCode}
+                  </span>
+                </dt>
+                <dd className="tabular font-semibold text-success">
+                  -{formatIDR(booking.discountIdr)}
+                </dd>
+              </div>
+            ) : null}
             <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
               <dt className="font-bold">Total</dt>
               <dd className="tabular text-title font-extrabold text-primary">

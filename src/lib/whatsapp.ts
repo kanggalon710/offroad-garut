@@ -119,3 +119,36 @@ export async function sendNewOrderAlertToOwner(
 
   return sendWhatsApp(owner, message);
 }
+
+export type OrderChangeAlert = {
+  /** Baris judul, mis. "Pesanan Dibatalkan" atau "Jadwal Dipindah". */
+  judul: string;
+  bookingCode: string;
+  packageName: string;
+  contactName: string;
+  contactPhone: string;
+  /** Baris tambahan yang menjelaskan perubahannya. */
+  detail: string[];
+};
+
+/**
+ * Pemberitahuan ke pemilik saat tamu membatalkan atau memindah jadwal
+ * sendiri. Penting karena alokasi Jeep-nya ikut dilepas dan mungkin perlu
+ * diatur ulang.
+ */
+export async function sendOrderChangeAlertToOwner(
+  data: OrderChangeAlert,
+): Promise<SendResult> {
+  const owner = env.OWNER_WHATSAPP;
+  if (!owner) return { ok: false, reason: "OWNER_WHATSAPP belum diisi" };
+
+  const message = [
+    `${data.judul}: ${data.bookingCode}`,
+    "",
+    `Paket: ${data.packageName}`,
+    `Pemesan: ${data.contactName} (${data.contactPhone})`,
+    ...data.detail,
+  ].join("\n");
+
+  return sendWhatsApp(owner, message);
+}

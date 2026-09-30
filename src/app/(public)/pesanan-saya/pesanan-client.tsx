@@ -4,12 +4,22 @@ import { AlertCircle, Calendar, ChevronRight, CheckCircle2, Clock, Loader2, Spar
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { UbahPesanan } from "@/components/domain/ubah-pesanan";
+import { UlasanForm } from "@/components/domain/ulasan-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { RatingStars } from "@/components/ui/rating-stars";
 import { BOOKING_STATUS_LABEL, BOOKING_STATUS_TONE } from "@/lib/constants";
 import { cn, formatIDR } from "@/lib/utils";
 import { api } from "@/trpc/client";
+
+/** Label status moderasi ulasan yang dilihat penulisnya sendiri. */
+const ULASAN_STATUS_LABEL: Record<string, string> = {
+  menunggu: "Menunggu dicek pengelola",
+  tayang: "Tayang di situs",
+  ditolak: "Tidak ditayangkan",
+};
 
 type Tab = "aktif" | "selesai" | "batal";
 
@@ -26,6 +36,23 @@ const BATAL_STATUS = new Set(["cancelled"]);
 export function PesananSayaClient() {
   const [tab, setTab] = useState<Tab>("aktif");
   const { data: orders, isLoading, error } = api.user.getOrders.useQuery();
+  // Booking mana saja yang sudah boleh diulas, plus ulasan yang sudah ditulis.
+  const { data: dataUlasan } = api.review.milikSaya.useQuery();
+
+  const bisaDiulas = useMemo(
+    () => new Set(dataUlasan?.bisaDiulas.map((b) => b.bookingId) ?? []),
+    [dataUlasan],
+  );
+  const ulasanPerBooking = useMemo(
+    () =>
+      new Map(
+        (dataUlasan?.ulasanSaya ?? []).map((ulasan) => [
+          ulasan.bookingId,
+          ulasan,
+        ]),
+      ),
+    [dataUlasan],
+  );
 
   const filtered = useMemo(() => {
     if (!orders) return [];
@@ -214,6 +241,55 @@ export function PesananSayaClient() {
                     </div>
                   </Card>
                 </Link>
+
+                {/* Tombol ubah pesanan dan blok ulasan sengaja DI LUAR Link:
+                    tombol di dalam tautan adalah elemen interaktif bersarang,
+                    tidak sah dan tidak bisa dioperasikan keyboard dengan
+                    benar. */}
+                <UbahPesanan
+                  pesanan={{
+                    id: booking.id,
+                    packageId: booking.packageId,
+                    status: booking.status,
+                    bookingDate: booking.bookingDate,
+                    timeSlot: booking.timeSlot,
+                    paxCount: booking.paxCount,
+                  }}
+                />
+                {bisaDiulas.has(booking.id) ? (
+                  (() => {
+                    const ulasanSaya = ulasanPerBooking.get(booking.id);
+                    return (
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] bg-muted px-3 py-2">
+                        {ulasanSaya ? (
+                          <span className="flex flex-wrap items-center gap-2">
+                            <RatingStars value={ulasanSaya.rating} />
+                            <span className="text-legal text-muted-foreground">
+                              {ULASAN_STATUS_LABEL[ulasanSaya.status] ??
+                                ulasanSaya.status}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-meta text-muted-foreground">
+                            Sudah ikut trip ini? Bantu tamu lain memilih.
+                          </span>
+                        )}
+                        <UlasanForm
+                          bookingId={booking.id}
+                          packageName={packageName}
+                          ulasanAwal={
+                            ulasanSaya
+                              ? {
+                                  rating: ulasanSaya.rating,
+                                  comment: ulasanSaya.comment,
+                                }
+                              : undefined
+                          }
+                        />
+                      </div>
+                    );
+                  })()
+                ) : null}
               </li>
             );
           })}

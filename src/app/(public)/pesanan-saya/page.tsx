@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { ToastProvider } from "@/components/ui/toast";
 import { auth } from "@/lib/auth";
 
 import { PesananSayaClient } from "./pesanan-client";
@@ -26,7 +27,12 @@ export default async function PesananSayaPage() {
         </p>
       </header>
 
-      <PesananSayaClient />
+      {/* ToastProvider dipasang di sini, bukan di layout publik: hanya
+          halaman ini yang butuh toast (kirim ulasan), halaman publik lain
+          tidak perlu ikut memikul provider client. */}
+      <ToastProvider>
+        <PesananSayaClient />
+      </ToastProvider>
     </div>
   );
 }
