@@ -31,11 +31,48 @@ import {
   meetingPoints,
   packageGalleries,
   packages,
+  vouchers,
 } from "@/lib/db/schema";
+import { seragamkanKode } from "@/lib/voucher";
 import { adminProcedure, router } from "../trpc";
 
 /** Satu sumber untuk validasi status paket di seluruh prosedur. */
 const STATUS_PAKET = z.enum(["aktif", "dijeda", "tersembunyi"]);
+
+const TANGGAL_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Satu skema untuk buat dan ubah voucher. Batasan yang saling terkait
+ * (persen maksimal 100, rentang tanggal tidak terbalik) dicek di sini,
+ * bukan di form, supaya tidak bisa dilewati.
+ */
+const SKEMA_VOUCHER = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .min(2)
+      .max(40)
+      .regex(/^[A-Za-z0-9-]+$/, "Kode hanya huruf, angka, dan tanda hubung"),
+    description: z.string().trim().max(255).optional(),
+    discountType: z.enum(["persen", "nominal"]),
+    discountValue: z.number().int().min(1),
+    maxDiscountIdr: z.number().int().min(1000).nullish(),
+    minPax: z.number().int().min(1).nullish(),
+    minTotalIdr: z.number().int().min(0).nullish(),
+    quota: z.number().int().min(1).nullish(),
+    validFrom: z.string().regex(TANGGAL_ISO).nullish(),
+    validUntil: z.string().regex(TANGGAL_ISO).nullish(),
+    isActive: z.boolean(),
+  })
+  .refine(
+    (v) => v.discountType !== "persen" || v.discountValue <= 100,
+    { message: "Diskon persen maksimal 100", path: ["discountValue"] },
+  )
+  .refine(
+    (v) => !v.validFrom || !v.validUntil || v.validFrom <= v.validUntil,
+    { message: "Tanggal mulai tidak boleh setelah tanggal berakhir", path: ["validUntil"] },
+  );
 
 /** Pesanan yang sudah dibatalkan tidak lagi mengunci armada. */
 const ACTIVE_BOOKING_STATUSES = [
@@ -507,6 +544,102 @@ export const adminRouter = router({
       return { success: true as const };
     }),
 
+  /* ======================= vouchers ======================= */
+
+  getVouchers: adminProcedure.query(async ({ ctx }) => {
+    return ctx.db
+      .select()
+      .from(vouchers)
+      .where(isNull(vouchers.deletedAt))
+      .orderBy(desc(vouchers.createdAt));
+  }),
+
+  createVoucher: adminProcedure
+    .input(SKEMA_VOUCHER)
+    .mutation(async ({ ctx, input }) => {
+      const id = randomUUID();
+      const code = seragamkanKode(input.code);
+      await ctx.db.transaction(async (tx) => {
+        await tx.insert(vouchers).values({
+          id,
+          code,
+          description: input.description ?? null,
+          discountType: input.discountType,
+          discountValue: input.discountValue,
+          maxDiscountIdr: input.maxDiscountIdr ?? null,
+          minPax: input.minPax ?? null,
+          minTotalIdr: input.minTotalIdr ?? null,
+          quota: input.quota ?? null,
+          validFrom: input.validFrom ?? null,
+          validUntil: input.validUntil ?? null,
+          isActive: input.isActive,
+        });
+        await catatAudit(tx, {
+          tableName: "vouchers",
+          recordId: id,
+          action: "INSERT",
+          newData: { code, discountType: input.discountType, discountValue: input.discountValue },
+          changedBy: ctx.user.id,
+        });
+      });
+      return { id, success: true as const };
+    }),
+
+  updateVoucher: adminProcedure
+    .input(SKEMA_VOUCHER.and(z.object({ id: z.string().uuid() })))
+    .mutation(async ({ ctx, input }) => {
+      const code = seragamkanKode(input.code);
+      await ctx.db.transaction(async (tx) => {
+        await tx
+          .update(vouchers)
+          .set({
+            code,
+            description: input.description ?? null,
+            discountType: input.discountType,
+            discountValue: input.discountValue,
+            maxDiscountIdr: input.maxDiscountIdr ?? null,
+            minPax: input.minPax ?? null,
+            minTotalIdr: input.minTotalIdr ?? null,
+            quota: input.quota ?? null,
+            validFrom: input.validFrom ?? null,
+            validUntil: input.validUntil ?? null,
+            isActive: input.isActive,
+            updatedAt: new Date(),
+          })
+          .where(eq(vouchers.id, input.id));
+        await catatAudit(tx, {
+          tableName: "vouchers",
+          recordId: input.id,
+          action: "UPDATE",
+          newData: { code, discountType: input.discountType, discountValue: input.discountValue, isActive: input.isActive },
+          changedBy: ctx.user.id,
+        });
+      });
+      return { success: true as const };
+    }),
+
+  /**
+   * Soft delete: pesanan lama menyimpan kodenya sebagai snapshot, jadi
+   * menghapus voucher tidak pernah mengubah pesanan yang sudah dibayar.
+   */
+  deleteVoucher: adminProcedure
+    .input(z.object({ id: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.db.transaction(async (tx) => {
+        await tx
+          .update(vouchers)
+          .set({ deletedAt: new Date(), isActive: false, updatedAt: new Date() })
+          .where(eq(vouchers.id, input.id));
+        await catatAudit(tx, {
+          tableName: "vouchers",
+          recordId: input.id,
+          action: "DELETE",
+          changedBy: ctx.user.id,
+        });
+      });
+      return { success: true as const };
+    }),
+
   /* ====== Ubah status cepat tanpa membuka dialog edit ====== */
 
   /**
@@ -654,6 +787,25 @@ export const adminRouter = router({
         minPax: z.number().int().min(1),
         maxPax: z.number().int().min(1).max(500),
         status: STATUS_PAKET,
+        /**
+         * Detail halaman paket: linimasa perjalanan dan daftar termasuk /
+         * belum termasuk. Array kosong berarti "belum diisi" dan disimpan
+         * NULL supaya halaman publik jatuh ke daftar bawaannya.
+         */
+        itinerary: z
+          .array(
+            z.object({
+              judul: z.string().trim().min(2).max(255),
+              deskripsi: z.string().trim().max(500).optional(),
+            }),
+          )
+          .max(20)
+          .optional(),
+        included: z.array(z.string().trim().min(2).max(255)).max(20).optional(),
+        notIncluded: z
+          .array(z.string().trim().min(2).max(255))
+          .max(20)
+          .optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -669,6 +821,9 @@ export const adminRouter = router({
             minPax: input.minPax,
             maxPax: input.maxPax,
             status: input.status,
+            itinerary: input.itinerary?.length ? input.itinerary : null,
+            included: input.included?.length ? input.included : null,
+            notIncluded: input.notIncluded?.length ? input.notIncluded : null,
             updatedAt: new Date(),
           })
           .where(eq(packages.id, input.id));

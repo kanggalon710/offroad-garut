@@ -122,6 +122,11 @@ type PriceSummaryProps = {
   valid: boolean;
   /** Layanan tambahan yang sedang dicentang, sudah dalam urutan tampil. */
   addOns?: AddOnOption[];
+  /**
+   * Pratinjau kode promo yang terpasang. Angka finalnya tetap dihitung
+   * ulang server saat pesanan dibuat.
+   */
+  diskon?: { code: string; diskonIdr: number } | null;
 };
 
 /** AC-BOOKING-2: total dihitung ulang setiap kali pax berubah. */
@@ -131,12 +136,14 @@ export function PriceSummaryCard({
   paxCount,
   valid,
   addOns = [],
+  diskon = null,
 }: PriceSummaryProps) {
   const subtotalPaket = valid ? pricePerPax * paxCount : 0;
   // Helper yang sama dipakai server saat membuat pesanan, jadi angka di
   // layar ini tidak mungkin berbeda dari yang ditagih Midtrans.
   const totalAddOn = valid ? hitungTotalAddOn(addOns, paxCount) : 0;
-  const total = subtotalPaket + totalAddOn;
+  const potongan = valid && diskon ? diskon.diskonIdr : 0;
+  const total = subtotalPaket + totalAddOn - potongan;
 
   return (
     <Card className="p-5">
@@ -183,6 +190,19 @@ export function PriceSummaryCard({
               </div>
             ))}
           </>
+        ) : null}
+        {potongan > 0 && diskon ? (
+          <div className="flex items-center justify-between gap-4 border-t border-border pt-3">
+            <dt className="text-muted-foreground">
+              Kode promo{" "}
+              <span className="font-mono font-semibold text-foreground">
+                {diskon.code}
+              </span>
+            </dt>
+            <dd className="tabular font-semibold text-success">
+              -{formatIDR(potongan)}
+            </dd>
+          </div>
         ) : null}
       </dl>
 
