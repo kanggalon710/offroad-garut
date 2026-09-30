@@ -206,11 +206,29 @@ export const packages = mysqlTable(
     status: mysqlEnum("status", ["aktif", "dijeda", "tersembunyi"])
       .notNull()
       .default("aktif"),
+    /**
+     * Urutan perjalanan paket ini, ditampilkan sebagai linimasa di halaman
+     * detail. Nullable: paket lama tanpa itinerary cuma tidak menampilkan
+     * seksinya, bukan error. Disimpan per paket karena rute tiap paket
+     * memang berbeda (kebun teh vs curug), bukan aturan satu situs.
+     */
+    itinerary: json("itinerary").$type<ItineraryItem[]>(),
+    /**
+     * Daftar "Sudah termasuk" / "Belum termasuk" per paket. Sebelumnya
+     * di-hardcode di halaman detail, padahal isinya berbeda antar paket
+     * (mis. makan siang ikut di paket panjang saja). Nullable: kalau
+     * kosong, halaman memakai daftar bawaan yang lama.
+     */
+    included: json("included").$type<string[]>(),
+    notIncluded: json("not_included").$type<string[]>(),
     createdAt: timestamp("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: timestamp("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     deletedAt: timestamp("deleted_at"),
   },
 );
+
+/** Satu langkah itinerary. `deskripsi` opsional untuk langkah yang cukup jelas dari judulnya. */
+export type ItineraryItem = { judul: string; deskripsi?: string };
 
 export const packageGalleries = mysqlTable(
   "package_galleries",
@@ -360,6 +378,13 @@ export const bookings = mysqlTable(
     ])
       .notNull()
       .default("pending"),
+    /**
+     * Snapshot voucher saat pemesanan, alasannya sama dengan contactName:
+     * pesanan yang sudah ditagih tidak boleh berubah saat pemilik mengedit
+     * atau menghapus vouchernya. totalIdr sudah SETELAH diskon.
+     */
+    voucherCode: varchar("voucher_code", { length: 40 }),
+    discountIdr: int("discount_idr").notNull().default(0),
     /** Nomor & nama kontak snapshot saat booking, dipakai Fonnte. */
     contactName: varchar("contact_name", { length: 255 }).notNull(),
     contactPhone: varchar("contact_phone", { length: 20 }).notNull(),
@@ -432,6 +457,85 @@ export const bookingAddOns = mysqlTable(
       table.bookingId,
       table.addOnId,
     ),
+  ],
+);
+
+/* ======================== vouchers =======================
+   Kode promo. Nilai diskon dihitung ulang di server saat pesanan dibuat;
+   klien hanya mengirim kodenya. Kuota diklaim dengan UPDATE berkondisi
+   supaya dua pemesan serentak tidak bisa memakai slot yang sama.
+   ========================================================= */
+
+export const vouchers = mysqlTable(
+  "vouchers",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    /** Disimpan huruf besar; pencocokan selalu lewat kode yang diseragamkan. */
+    code: varchar("code", { length: 40 }).notNull().unique(),
+    description: varchar("description", { length: 255 }),
+    discountType: mysqlEnum("discount_type", ["persen", "nominal"])
+      .notNull()
+      .default("nominal"),
+    /** Persen 1-100, atau rupiah untuk tipe nominal. */
+    discountValue: int("discount_value").notNull(),
+    /** Batas atas diskon untuk tipe persen. Null berarti tanpa batas. */
+    maxDiscountIdr: int("max_discount_idr"),
+    /** Syarat minimal; null berarti tanpa syarat. */
+    minPax: int("min_pax"),
+    minTotalIdr: int("min_total_idr"),
+    /** Berapa kali kode boleh dipakai; null berarti tidak dibatasi. */
+    quota: int("quota"),
+    usedCount: int("used_count").notNull().default(0),
+    validFrom: dateString("valid_from"),
+    validUntil: dateString("valid_until"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: timestamp("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    deletedAt: timestamp("deleted_at"),
+  },
+  (table) => [index("idx_vouchers_code_active").on(table.code, table.isActive)],
+);
+
+/* ======================== reviews ========================
+   Ulasan pelanggan, terikat ke satu booking yang sudah selesai supaya
+   hanya tamu yang benar-benar ikut trip yang bisa menulis. Tampil di
+   publik hanya setelah dimoderasi pengelola ("tayang"), karena ulasan
+   adalah konten buatan pengguna di halaman yang terindeks.
+   ========================================================= */
+
+export const reviews = mysqlTable(
+  "reviews",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    bookingId: varchar("booking_id", { length: 36 })
+      .notNull()
+      .references(() => bookings.id, { onDelete: "cascade" }),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    packageId: varchar("package_id", { length: 36 })
+      .notNull()
+      .references(() => packages.id, { onDelete: "cascade" }),
+    /** 1 sampai 5, divalidasi di router sebelum masuk. */
+    rating: int("rating").notNull(),
+    comment: text("comment"),
+    /**
+     * Snapshot nama penulis saat ulasan dibuat, alasannya sama dengan
+     * contactName di bookings: ulasan yang sudah tayang tidak boleh ikut
+     * berubah kalau pemilik akun mengganti nama atau akunnya dihapus.
+     */
+    authorName: varchar("author_name", { length: 255 }).notNull(),
+    status: mysqlEnum("status", ["menunggu", "tayang", "ditolak"])
+      .notNull()
+      .default("menunggu"),
+    createdAt: timestamp("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: timestamp("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    // Satu booking satu ulasan; edit ulang menimpa, bukan menambah.
+    uniqueIndex("idx_reviews_booking_unique").on(table.bookingId),
+    index("idx_reviews_package_status").on(table.packageId, table.status),
+    index("idx_reviews_user_id").on(table.userId),
   ],
 );
 
@@ -603,6 +707,10 @@ export type BookingAddOn = typeof bookingAddOns.$inferSelect;
 export type AddOnPricingUnit = AddOnService["pricingUnit"];
 export type Album = typeof albums.$inferSelect;
 export type AlbumItem = typeof albumItems.$inferSelect;
+export type Review = typeof reviews.$inferSelect;
+export type ReviewStatus = Review["status"];
+export type Voucher = typeof vouchers.$inferSelect;
+export type VoucherDiscountType = Voucher["discountType"];
 
 export type UserRole = "customer" | "admin" | "owner" | "super_admin";
 export type BookingStatus =

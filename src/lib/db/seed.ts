@@ -70,6 +70,12 @@ const packageSeeds = [
     maxPax: 24,
     image: "/images/paket-kebun-teh.jpg",
     alt: "Konvoi Jeep melintas di antara barisan kebun teh Cikajang saat sore",
+    itinerary: [
+      { judul: "Kumpul di basecamp Cikajang", deskripsi: "Briefing singkat, pembagian Jeep, dan helm." },
+      { judul: "Trek jalan tanah kebun teh", deskripsi: "Menyusuri hamparan kebun teh dengan dua titik berhenti untuk foto." },
+      { judul: "Istirahat di saung petik teh", deskripsi: "Teh panas dan gorengan sambil melihat pemetik teh bekerja." },
+      { judul: "Turun lewat jalur perkampungan", deskripsi: "Rute santai kembali ke basecamp." },
+    ],
   },
   {
     name: "Sungai dan Curug Orok",
@@ -82,6 +88,13 @@ const packageSeeds = [
     maxPax: 20,
     image: "/images/paket-sungai-curug.jpg",
     alt: "Jeep menyeberangi sungai berbatu dengan air terjun di latar belakang",
+    itinerary: [
+      { judul: "Kumpul di basecamp Cikajang", deskripsi: "Briefing keselamatan jalur basah dan pembagian dry bag." },
+      { judul: "Jalur hutan pinus", deskripsi: "Pemanasan di jalan tanah sebelum masuk jalur sungai." },
+      { judul: "Menyeberangi sungai berbatu", deskripsi: "Bagian paling seru; siap-siap basah." },
+      { judul: "Berenang dan makan siang di Curug Orok", deskripsi: "Sekitar satu jam untuk berenang, makan, dan foto." },
+      { judul: "Kembali ke basecamp", deskripsi: "Lewat jalur perkebunan dengan pemandangan lembah." },
+    ],
   },
   {
     name: "Sunrise Punggungan Cikuray",
@@ -94,6 +107,13 @@ const packageSeeds = [
     maxPax: 16,
     image: "/images/paket-sunrise-cikuray.jpg",
     alt: "Jeep parkir di punggungan gunung menghadap lautan awan saat matahari terbit",
+    itinerary: [
+      { judul: "Kumpul dini hari di basecamp", deskripsi: "Pukul 03.00, cek perlengkapan dan jaket hangat." },
+      { judul: "Menanjak dalam gelap", deskripsi: "Jalur menantang menuju punggungan, sekitar 90 menit." },
+      { judul: "Matahari terbit di atas lautan awan", deskripsi: "Kopi panas dan pisang goreng di titik pandang." },
+      { judul: "Foto di punggungan Cikuray", deskripsi: "Cahaya pagi terbaik untuk foto rombongan." },
+      { judul: "Turun dan sarapan", deskripsi: "Kembali ke basecamp dengan sarapan nasi kuning." },
+    ],
   },
   {
     name: "Paket Dummy Testing",
@@ -130,6 +150,7 @@ async function seedPackages() {
       minPax: seed.minPax,
       maxPax: seed.maxPax,
       status: "aktif",
+      itinerary: "itinerary" in seed ? seed.itinerary : null,
     });
 
     await db.insert(packageGalleries).values({
