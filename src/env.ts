@@ -61,6 +61,15 @@ export const env = createEnv({
      */
     NEXT_PUBLIC_MIDTRANS_CLIENT_KEY: z.string().min(1),
     NEXT_PUBLIC_R2_PUBLIC_URL: z.string().url().optional(),
+    /**
+     * ID pengukuran GA4 (format G-XXXXXXX). Opsional dengan sengaja:
+     * tanpa nilai, skrip analitik tidak dimuat sama sekali, jadi
+     * lingkungan dev dan staging tidak mengotori data produksi.
+     */
+    NEXT_PUBLIC_GA_ID: z
+      .string()
+      .regex(/^G-[A-Z0-9]+$/, "Format ID GA4: G-XXXXXXXXXX")
+      .optional(),
   },
   runtimeEnv: {
     DATABASE_URL: process.env.DATABASE_URL,
@@ -88,6 +97,7 @@ export const env = createEnv({
     NEXT_PUBLIC_MIDTRANS_CLIENT_KEY:
       process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY,
     NEXT_PUBLIC_R2_PUBLIC_URL: process.env.NEXT_PUBLIC_R2_PUBLIC_URL,
+    NEXT_PUBLIC_GA_ID: process.env.NEXT_PUBLIC_GA_ID,
   },
   skipValidation: Boolean(process.env.SKIP_ENV_VALIDATION),
   emptyStringAsUndefined: true,

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 
+import { Analytics } from "@/components/shared/analytics";
 import { TRPCProvider } from "@/trpc/client";
 import { env } from "@/env";
 import { bacaPengaturanSitus } from "@/lib/pengaturan-situs";
@@ -99,6 +100,7 @@ export default function RootLayout({
           Lompat ke konten utama
         </a>
         <TRPCProvider>{children}</TRPCProvider>
+        <Analytics />
       </body>
     </html>
   );
