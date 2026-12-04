@@ -177,6 +177,22 @@ describe("webhook Midtrans", () => {
     expect(row?.status).toBe("awaiting_payment");
   });
 
+  it("menolak signature sah dengan gross_amount yang tidak sama dengan total booking", async () => {
+    const { hasil } = await buatPesanan(3, 33);
+    const response = await POST(
+      requestWebhook(notifikasi(hasil.bookingCode, "1000.00", "settlement")),
+    );
+
+    expect(response.status).toBe(400);
+
+    const [row] = await db
+      .select()
+      .from(bookings)
+      .where(eq(bookings.bookingCode, hasil.bookingCode))
+      .limit(1);
+    expect(row?.status).toBe("awaiting_payment");
+  });
+
   it("AC-MIDTRANS-1: status settlement mengubah booking menjadi paid", async () => {
     const { hasil } = await buatPesanan(3, 32);
     const response = await POST(

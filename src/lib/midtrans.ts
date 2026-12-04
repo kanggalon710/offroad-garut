@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 import { env } from "@/env";
 
@@ -154,7 +154,34 @@ export function verifyNotificationSignature(
       `${notification.order_id}${notification.status_code}${notification.gross_amount}${serverKey()}`,
     )
     .digest("hex");
-  return expected === notification.signature_key;
+  return constantTimeHexEqual(expected, notification.signature_key);
+}
+
+/**
+ * Perbandingan waktu-konstan untuk dua string heksadesimal. Panjang yang
+ * berbeda ditolak lebih dulu karena timingSafeEqual melempar error untuk
+ * buffer berukuran tidak sama.
+ */
+function constantTimeHexEqual(expected: string, received: string): boolean {
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(received, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/**
+ * Midtrans mengirim gross_amount sebagai string desimal ("250000.00").
+ * Jumlah itu ikut ditandatangani, tetapi tanda tangan hanya membuktikan
+ * pengirimnya Midtrans, bukan bahwa nominalnya sama dengan tagihan kita.
+ * Pencocokan ke total booking mencegah pesanan ditandai lunas dari
+ * pembayaran yang nilainya lebih kecil.
+ */
+export function grossAmountMatchesTotal(
+  grossAmount: string,
+  totalIdr: number,
+): boolean {
+  if (!/^\d+(\.\d{1,2})?$/.test(grossAmount)) return false;
+  return Math.round(Number(grossAmount) * 100) === Math.round(totalIdr * 100);
 }
 
 export type SettlementOutcome = "paid" | "pending" | "failed";
