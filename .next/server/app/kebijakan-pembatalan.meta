@@ -1,0 +1,15 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(public)/layout,_N_T_/(public)/kebijakan-pembatalan/layout,_N_T_/(public)/kebijakan-pembatalan/page,_N_T_/kebijakan-pembatalan"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/ddf2557bf8909bb30d826377b9c1db8c644627130f9eb8df5884b063661c29a9/$/kebijakan-pembatalan",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(public)/kebijakan-pembatalan/page"
+    },
+    "isFallback": false
+  }
+}

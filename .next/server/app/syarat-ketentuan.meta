@@ -1,0 +1,15 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(public)/layout,_N_T_/(public)/syarat-ketentuan/layout,_N_T_/(public)/syarat-ketentuan/page,_N_T_/syarat-ketentuan"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/117a3361589f36e08cd4942b9e7d02b0e7d0e41454c88a9b3d6af7eb6f5250e9/$/syarat-ketentuan",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(public)/syarat-ketentuan/page"
+    },
+    "isFallback": false
+  }
+}
