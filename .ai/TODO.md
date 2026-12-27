@@ -334,3 +334,10 @@ ketersediaan per slot + batal/pindah mandiri) SUDAH dikerjakan; sisanya di bawah
 - [x] 2026-08-12 Kalender ketersediaan real-time di form booking (menampilkan tanggal penuh)
 - [x] 2026-08-11 Standar pengembangan lintas AI agent (global + project). Lihat
       `.ai/PROGRESS.md`.
+
+## Security audit 2026-12-04 follow-ups
+- [ ] A super admin must click /pembaruan, then check that the login page renders and test one Midtrans payment.
+- [ ] Reset the 3 better-auth scrypt super admin accounts: set-super-admin.cjs only creates accounts, so a direct hash write is needed (owner decision pending).
+- [ ] Merge main into dev so dev carries the security fix (dev also holds unreleased commits and an unapproved cancellation-policy draft; do not release those).
+- [ ] Public repo: secrets remain in history; rewrite needs the owner's OK.
+- [ ] Rotate the credentials listed in the audit report that belong to this app (see report).

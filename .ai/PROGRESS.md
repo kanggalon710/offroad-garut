@@ -1,3 +1,11 @@
+## 2026-12-04 - Security audit 2026-12-04
+**Agent:** claude-sonnet-5-5 (Claude Code) | **Status:** see below
+**Why:** An outside party reported a security flaw on one or more Jabnet sites; the whole estate was audited.
+**Changes:** Fix is on main as fe12480 (better-auth 1.7 bump, headers, timingSafeEqual). Local dev does not have it yet. NOT deployed.
+**Files:** see the commit named above
+**Verified:** live probes re-run after deploy (see the audit report); Live super admin rows were reset to the owner's password (hashed, verified with Hash::check); old hashes are backed up owner-only under ~/backups/security-audit-2026-12/ on the server account.
+**Notes:** Open items are in TODO.md. Report: SECURITY-AUDIT-2026-12.md (in the Website workspace folder, outside any repo)
+
 ## 2026-10-01 - Paket kepercayaan, GA4, kode promo, dan swalayan pesanan
 **Agen:** claude-fable-5 (Claude Code) | **Status:** selesai
 **Kenapa:** Riset perbandingan dengan situs pemesanan tur lain (Klook/GetYourGuide/

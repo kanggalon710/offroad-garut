@@ -62,3 +62,9 @@ hasilnya ke branch `build-main` / `build-dev`; server hanya memasangnya.
   ticket/[order_id], admin (header, ulasan-client, vouchers-manager,
   package-editor-client), `src/components/ui/rating-stars.tsx`
 - Uji: `src/test/voucher.test.ts` (baru)
+
+## Security audit 2026-12-04 (by claude-sonnet-5-5 (Claude Code))
+Fix is on main as fe12480 (better-auth 1.7 bump, headers, timingSafeEqual). Local dev does not have it yet. NOT deployed.
+Live super admin rows were reset to the owner's password (hashed, verified with Hash::check); old hashes are backed up owner-only under ~/backups/security-audit-2026-12/ on the server account.
+Full findings and the credential rotation list: SECURITY-AUDIT-2026-12.md (in the Website workspace folder, outside any repo)
+Open: (1) A super admin must click /pembaruan, then check that the login page renders and test one Midtrans payment. (2) Reset the 3 better-auth scrypt super admin accounts: set-super-admin.cjs only creates accounts, so a direct hash write is needed (owner decision pending). (3) Merge main into dev so dev carries the security fix (dev also holds unreleased commits and an unapproved cancellation-policy draft; do not release those). (4) Public repo: secrets remain in history; rewrite needs the owner's OK.
