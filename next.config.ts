@@ -37,8 +37,6 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  // Kurangi memori SWC di shared hosting: disable SWC minify, batasi worker
-  swcMinify: false,
   // Turbopack tidak dipakai (--no-turbopack tidak valid di Next 15), tapi pastikan webpack worker terbatas
   // Environment variable di deploy script sudah handle NODE_OPTIONS heap size
 };

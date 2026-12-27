@@ -56,7 +56,7 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={() => setMenuOpen((v) => !v)}
-                className="flex size-10 items-center justify-center rounded-[var(--radius-control)] text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="flex size-11 items-center justify-center rounded-[var(--radius-control)] text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label="Menu pengguna"
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
