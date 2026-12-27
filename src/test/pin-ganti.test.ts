@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 
 import { db } from "@/lib/db";
 import { hashPin, verifikasiPin } from "@/lib/pin";
@@ -20,8 +20,18 @@ import { createCallerFactory, type TRPCContext } from "@/server/trpc";
 
 const createCaller = createCallerFactory(appRouter);
 
-const PIN_LAMA = "463696";
-const PIN_BARU = "112233";
+// Dibangkitkan acak per run supaya tidak ada PIN literal yang bisa dikira
+// kredensial sungguhan. PIN_BARU dijamin berbeda dari PIN_LAMA dan dari
+// pinLama salah ("000000") yang dipakai di bawah.
+function acakPin(kecuali: string[]): string {
+  let pin: string;
+  do {
+    pin = String(randomInt(100000, 1000000));
+  } while (kecuali.includes(pin));
+  return pin;
+}
+const PIN_LAMA = acakPin(["000000"]);
+const PIN_BARU = acakPin(["000000", PIN_LAMA]);
 
 let idSuperAdmin: string;
 let caller: ReturnType<typeof createCaller>;

@@ -11,6 +11,7 @@ import {
   payments,
 } from "@/lib/db/schema";
 import {
+  grossAmountMatchesTotal,
   mapPaymentStatus,
   mapTransactionStatus,
   type MidtransNotification,
@@ -79,6 +80,11 @@ export async function POST(request: Request) {
         .limit(1);
 
       if (!row) return { kind: "not-found" as const };
+
+      // Signature valid belum cukup: nominalnya harus sama dengan tagihan.
+      if (!grossAmountMatchesTotal(payload.gross_amount, row.booking.totalIdr)) {
+        return { kind: "amount-mismatch" as const };
+      }
 
       const alreadySettled =
         row.booking.status === "paid" ||
@@ -151,6 +157,14 @@ export async function POST(request: Request) {
       // 200 supaya Midtrans berhenti mengulang notifikasi untuk
       // order id yang memang tidak ada di sistem ini.
       return NextResponse.json({ ok: true, note: "order tidak dikenal" });
+    }
+
+    if (result.kind === "amount-mismatch") {
+      console.warn(`[midtrans] gross_amount tidak sama dengan total untuk ${payload.order_id}`);
+      return NextResponse.json(
+        { ok: false, error: "Nominal tidak sesuai" },
+        { status: 400 },
+      );
     }
 
     if (result.kind === "settled") {

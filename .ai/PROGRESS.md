@@ -6,6 +6,14 @@
 **Verified:** live probes re-run after deploy (see the audit report); Live super admin rows were reset to the owner's password (hashed, verified with Hash::check); old hashes are backed up owner-only under ~/backups/security-audit-2026-12/ on the server account.
 **Notes:** Open items are in TODO.md. Report: SECURITY-AUDIT-2026-12.md (in the Website workspace folder, outside any repo)
 
+## 2026-12-04 - Audit keamanan: header, webhook Midtrans, fixture PIN
+**Agen:** claude-sonnet-5-5 (Claude Code) | **Status:** selesai (branch `security-audit-2026-12`, belum dirilis)
+**Kenapa:** Laporan pihak luar atas salah satu situs; audit lokal repo ini.
+**Perubahan:** header keamanan di `next.config.ts` (tanpa CSP karena Snap dan GA); tanda tangan webhook Midtrans
+dibandingkan dengan `timingSafeEqual` dan `gross_amount` wajib sama dengan `totalIdr` booking (400 jika beda);
+PIN fixture `pin-ganti.test.ts` diacak per run; `npm audit fix` tanpa `--force` (lockfile saja, termasuk next 15.5.29, better-auth 1.7.29).
+**Terverifikasi:** typecheck 0 error, lint bersih, 179/179 test, build sukses.
+
 ## 2026-10-01 - Paket kepercayaan, GA4, kode promo, dan swalayan pesanan
 **Agen:** claude-fable-5 (Claude Code) | **Status:** selesai
 **Kenapa:** Riset perbandingan dengan situs pemesanan tur lain (Klook/GetYourGuide/
