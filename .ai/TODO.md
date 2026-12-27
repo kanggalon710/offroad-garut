@@ -11,6 +11,8 @@ pemilik project.
 
 ## Prioritas tinggi
 
+- [ ] **Beranda gagal pemeriksaan aksesibilitas (juga di produksi).** `<dl>` dengan `div` bertumpuk (`dlitem`),
+      kontras tombol oranye `bg-accent`, dan penanda peta tanpa nama. Ditemukan qa-audit 2026-12-27.
 - [!] 2026-10-01 **Konfirmasi pemilik atas draf kebijakan pembatalan & S-K.**
       `src/lib/kebijakan.ts` berisi draf buatan agen (batas 24 jam, refund penuh,
       aturan cuaca, no-show hangus). Halaman `/kebijakan-pembatalan` dan
@@ -79,7 +81,7 @@ pemilik project.
       dan tautan nomor telepon di footer 17px. Atribusi Leaflet wajib ada dan memang
       kecil, jadi yang realistis diperbaiki cuma yang di footer.
 
-- [ ] **`next.config.ts` masih memuat kunci `swcMinify` yang tidak dikenal.** Next
+- [x] (2026-12-27) **`next.config.ts` masih memuat kunci `swcMinify` yang tidak dikenal.** Next
       mencetak peringatan di setiap start. Tidak merusak apa pun, tapi peringatan yang
       dibiarkan lama-lama membuat peringatan lain ikut diabaikan.
 
@@ -222,7 +224,7 @@ pemilik project.
       querySelectorAll("h1").length === 1` di ketiganya, juga di halaman paket dan
       kedua halaman kebijakan baru.
 
-- [ ] **`react-hook-form` dan `@hookform/resolvers` terpasang tapi tidak pernah dipakai.**
+- [x] (2026-12-27) **`react-hook-form` dan `@hookform/resolvers` terpasang tapi tidak pernah dipakai.**
       Semua form masih `useState` manual. Entah dipakai, entah dicopot dari dependensi.
 
 - [ ] **Cloudflare R2 terpasang tapi tidak pernah dipakai.** `src/lib/r2.ts` lengkap
@@ -240,7 +242,7 @@ pemilik project.
       batas total ukuran, dan belum ada pembersihan berkas yatim saat item album dihapus
       (hapusnya soft delete, berkasnya tetap di disk selamanya).
 
-- [ ] **`next.config.ts` memuat kunci yang tidak dikenal Next 15.** `swcMinify` memicu
+- [x] (2026-12-27) **`next.config.ts` memuat kunci yang tidak dikenal Next 15.** `swcMinify` memicu
       peringatan "Unrecognized key(s) in object" di setiap start dan build. `experimental.cpus`
       juga perlu dicek masih sah atau tidak. Sekalian: `typescript.ignoreBuildErrors` dan
       `eslint.ignoreDuringBuilds` keduanya `true`, jadi error tipe bisa lolos ke produksi

@@ -1,5 +1,5 @@
 # STATE - Offroad Garut
-Diperbarui: 2026-10-01 oleh claude-fable-5 (Claude Code)
+Diperbarui: 2026-12-27 oleh claude-opus-5-6 (Claude Code)
 
 ## Ini apa
 Platform pemesanan B2C untuk wisata offroad Jeep di Garut. Next.js 15 App Router,
@@ -53,6 +53,8 @@ hasilnya ke branch `build-main` / `build-dev`; server hanya memasangnya.
    perhitungannya ke klien. Kuota diklaim lewat UPDATE berkondisi di transaksi.
 
 ## Baru saja disentuh
+- 2026-12-27 (claude-opus-5-6): `src/lib/db/status-pesanan.ts`, satu-satunya pintu untuk membatalkan pesanan; jangan
+  menulis `status: "cancelled"` di tempat lain, kuota voucher tidak akan kembali. `main` sudah digabung ke `dev`.
 - Skema + migrasi: `src/lib/db/schema.ts`, `drizzle/0010_*.sql`, `drizzle/0011_*.sql`
 - Router: `src/server/routers/review.ts` (baru), `booking.ts`, `admin.ts`, `_app.ts`
 - Kebijakan: `src/lib/kebijakan.ts` (baru), `src/app/(public)/kebijakan-pembatalan/`,

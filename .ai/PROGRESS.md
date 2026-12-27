@@ -1,3 +1,12 @@
+## 2026-12-27 - Kuota voucher, gabung perbaikan keamanan, paket tidak terpakai
+**Agen:** claude-opus-5-6 (Claude Code) | **Status:** selesai di `dev`, TIDAK dipasang di staging maupun produksi
+**Kenapa:** Kuota voucher tidak pernah kembali saat pesanan batal; `dev` belum memuat pengerasan webhook dari `main`.
+**Perubahan:** `src/lib/db/status-pesanan.ts` jadi satu pintu pembatalan (tamu, webhook, sinkronisasi), kuota kembali tepat
+satu kali; pembayaran yang masuk setelah batal memakai kuotanya lagi. `origin/main` (`fe12480`) digabung ke `dev`.
+`react-hook-form` dan kunci `swcMinify` dihapus, tombol akun 44px. Modul R2 dibiarkan: pilihannya milik pemilik.
+**Terverifikasi:** 182 test lulus di MariaDB sekali pakai, typecheck, lint dan build bersih.
+**Catatan:** Rilis dev tetap menunggu pemilik mengesahkan isi kebijakan pembatalan.
+
 ## 2026-12-04 - Security audit 2026-12-04
 **Agent:** claude-sonnet-5-5 (Claude Code) | **Status:** see below
 **Why:** An outside party reported a security flaw on one or more Jabnet sites; the whole estate was audited.
