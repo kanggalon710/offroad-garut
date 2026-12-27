@@ -27,10 +27,11 @@ const kirimNotifOwner = vi.fn(async () => ({ ok: true as const }));
 vi.mock("@/lib/whatsapp", () => ({
   sendETicketToCustomer: kirimETicket,
   sendNewOrderAlertToOwner: kirimNotifOwner,
+  sendOrderChangeAlertToOwner: vi.fn(async () => ({ ok: true as const })),
 }));
 
 const { db } = await import("@/lib/db");
-const { bookings, meetingPoints, packages, payments, users } = await import(
+const { bookings, meetingPoints, packages, payments, users, vouchers } = await import(
   "@/lib/db/schema"
 );
 const { appRouter } = await import("@/server/routers/_app");
@@ -89,7 +90,7 @@ function requestWebhook(body: unknown): Request {
   });
 }
 
-async function buatPesanan(paxCount = 3, tanggalOffset = 30) {
+async function buatPesanan(paxCount = 3, tanggalOffset = 30, voucherCode?: string) {
   const caller = createCaller({ db, headers: new Headers(), user: turis });
   const hasil = await caller.booking.createBooking({
     packageId: paketId,
@@ -99,6 +100,7 @@ async function buatPesanan(paxCount = 3, tanggalOffset = 30) {
     paxCount,
     contactName: "Budi Santoso",
     contactPhone: "0813 5555 1212",
+    voucherCode,
   });
 
   const [row] = await db
@@ -292,5 +294,73 @@ describe("webhook Midtrans", () => {
       requestWebhook(notifikasi("GF-000000-XXXX", "150000.00", "settlement")),
     );
     expect(response.status).toBe(200);
+  });
+});
+
+describe("kuota voucher saat pesanan batal", () => {
+  const kode = `UJI${Date.now()}`;
+  const voucherId = randomUUID();
+
+  async function terpakai(): Promise<number | undefined> {
+    const [row] = await db
+      .select({ usedCount: vouchers.usedCount })
+      .from(vouchers)
+      .where(eq(vouchers.id, voucherId))
+      .limit(1);
+    return row?.usedCount;
+  }
+
+  beforeAll(async () => {
+    await db.insert(vouchers).values({
+      id: voucherId,
+      code: kode,
+      discountType: "nominal",
+      discountValue: 10_000,
+      quota: 1,
+    });
+  });
+
+  afterAll(async () => {
+    await db.delete(vouchers).where(eq(vouchers.id, voucherId));
+  });
+
+  it("pembayaran kedaluwarsa mengembalikan kuota tepat satu kali", async () => {
+    const { hasil } = await buatPesanan(3, 36, kode);
+    expect(await terpakai()).toBe(1);
+
+    const payload = notifikasi(hasil.bookingCode, `${hasil.totalIdr}.00`, "expire");
+    await POST(requestWebhook(payload));
+    expect(await terpakai()).toBe(0);
+
+    // Notifikasi yang diulang Midtrans tidak boleh mengembalikan kuota lagi.
+    const { row: berikutnya } = await buatPesanan(3, 37, kode);
+    await POST(requestWebhook(payload));
+    expect(await terpakai()).toBe(1);
+
+    const caller = createCaller({ db, headers: new Headers(), user: turis });
+    await caller.booking.batalkanPesananSaya({ bookingId: berikutnya?.id ?? "" });
+    expect(await terpakai()).toBe(0);
+  });
+
+  it("dua pembatalan bersamaan hanya mengembalikan satu kuota", async () => {
+    const { row } = await buatPesanan(3, 38, kode);
+    await db.update(vouchers).set({ usedCount: 5 }).where(eq(vouchers.id, voucherId));
+    const caller = createCaller({ db, headers: new Headers(), user: turis });
+    await Promise.allSettled([
+      caller.booking.batalkanPesananSaya({ bookingId: row?.id ?? "" }),
+      caller.booking.batalkanPesananSaya({ bookingId: row?.id ?? "" }),
+    ]);
+    expect(await terpakai()).toBe(4);
+    await db.update(vouchers).set({ usedCount: 0 }).where(eq(vouchers.id, voucherId));
+  });
+
+  it("pembayaran yang masuk setelah pesanan batal memakai kuotanya lagi", async () => {
+    const { hasil } = await buatPesanan(3, 39, kode);
+    const kirim = (status: string) =>
+      POST(requestWebhook(notifikasi(hasil.bookingCode, `${hasil.totalIdr}.00`, status)));
+    await kirim("expire");
+    expect(await terpakai()).toBe(0);
+    await kirim("settlement");
+    expect(await terpakai()).toBe(1);
   });
 });

@@ -10,6 +10,7 @@ import {
   packages,
   payments,
 } from "@/lib/db/schema";
+import { batalkanPesanan, pakaiLagiVoucher } from "@/lib/db/status-pesanan";
 import {
   grossAmountMatchesTotal,
   mapPaymentStatus,
@@ -123,6 +124,7 @@ export async function POST(request: Request) {
             updatedAt: new Date(),
           })
           .where(eq(bookings.id, row.booking.id));
+        await pakaiLagiVoucher(tx, row.booking);
 
         // Perubahan status yang dipicu pihak luar wajib punya jejak,
         // karena di sinilah uang berpindah.
@@ -143,10 +145,7 @@ export async function POST(request: Request) {
       }
 
       if (outcome === "failed" && !alreadySettled) {
-        await tx
-          .update(bookings)
-          .set({ status: "cancelled", updatedAt: new Date() })
-          .where(eq(bookings.id, row.booking.id));
+        await batalkanPesanan(tx, row.booking);
         return { kind: "failed" as const };
       }
 

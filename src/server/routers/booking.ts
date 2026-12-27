@@ -17,6 +17,7 @@ import {
   SLUG_PAKET_DUMMY,
   TIME_SLOT_VALUES,
 } from "@/lib/constants";
+import { batalkanPesanan, pakaiLagiVoucher } from "@/lib/db/status-pesanan";
 import { BATAS_JAM_PEMBATALAN, masihDalamBatasUbah } from "@/lib/kebijakan";
 import { sendOrderChangeAlertToOwner } from "@/lib/whatsapp";
 import {
@@ -776,19 +777,37 @@ export const bookingRouter = router({
         if (!notification) return { status: booking.status, synced: false };
 
         const newStatus = mapTransactionStatus(notification);
-        if (newStatus === "paid") {
-          await ctx.db
-            .update(bookings)
-            .set({ status: "paid", updatedAt: new Date() })
-            .where(eq(bookings.id, booking.id));
-          return { status: "paid" as const, synced: true };
-        }
-        if (newStatus === "failed" && booking.status !== "cancelled") {
-          await ctx.db
-            .update(bookings)
-            .set({ status: "cancelled", updatedAt: new Date() })
-            .where(eq(bookings.id, booking.id));
-          return { status: "cancelled" as const, synced: true };
+        if (newStatus === "paid" || newStatus === "failed") {
+          return await ctx.db.transaction(async (tx) => {
+            // Webhook bisa datang selama menunggu jawaban Midtrans, jadi
+            // status dibaca ulang dengan baris terkunci.
+            const [kini] = await tx
+              .select()
+              .from(bookings)
+              .where(eq(bookings.id, booking.id))
+              .for("update")
+              .limit(1);
+            if (
+              !kini ||
+              kini.status === "paid" ||
+              kini.status === "confirmed" ||
+              kini.status === "completed"
+            ) {
+              return { status: kini?.status ?? booking.status, synced: false };
+            }
+
+            if (newStatus === "paid") {
+              await tx
+                .update(bookings)
+                .set({ status: "paid", updatedAt: new Date() })
+                .where(eq(bookings.id, kini.id));
+              await pakaiLagiVoucher(tx, kini);
+              return { status: "paid" as const, synced: true };
+            }
+
+            const berubah = await batalkanPesanan(tx, kini);
+            return { status: "cancelled" as const, synced: berubah };
+          });
         }
       } catch (error) {
         const pesan = error instanceof Error ? error.message : "unknown";
@@ -853,10 +872,7 @@ export const bookingRouter = router({
       }
 
       await ctx.db.transaction(async (tx) => {
-        await tx
-          .update(bookings)
-          .set({ status: "cancelled", updatedAt: new Date() })
-          .where(eq(bookings.id, booking.id));
+        await batalkanPesanan(tx, booking);
         // Jeep yang tadinya dialokasikan langsung bebas dipakai pesanan lain.
         await tx
           .delete(bookingAllocations)
